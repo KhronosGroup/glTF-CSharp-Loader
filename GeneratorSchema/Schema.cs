@@ -65,6 +65,8 @@ namespace KhronosGroup.Gltf.Generator.JsonSchema
         // Example: Dependencies: a: [ b ], c: [ b ]
         public Dictionary<string, IList<string>> Dependencies { get; set; }
 
+        public Dictionary<string, IList<string>> DependentRequired { get; set; }
+
         public object Default { get; set; }
 
         public string Description { get; set; }
@@ -152,6 +154,14 @@ namespace KhronosGroup.Gltf.Generator.JsonSchema
         [JsonProperty("__ref__")]
         public string ReferenceType { get; set; }
 
+        internal Schema AsRequired()
+        {
+            // A required property can share its referenced schema with optional properties.
+            var copy = (Schema)MemberwiseClone();
+            copy.IsRequired = true;
+            return copy;
+        }
+
         // Handled by CodeGenerator.SetRequired
         public IList<string> Required { get; set; }
 
@@ -170,6 +180,21 @@ namespace KhronosGroup.Gltf.Generator.JsonSchema
         // TODO implement this for glTF 2.0
         [JsonProperty("gltf_webgl")]
         public string WebGl { get; set; }
+
+        // Preserve the loader's WebGL identifiers across changes to the
+        // display titles and descriptions in the core schemas.
+        private static readonly Dictionary<int, string> WebGlNames = new Dictionary<int, string>
+        {
+            [0] = "POINTS", [1] = "LINES", [2] = "LINE_LOOP", [3] = "LINE_STRIP",
+            [4] = "TRIANGLES", [5] = "TRIANGLE_STRIP", [6] = "TRIANGLE_FAN",
+            [5120] = "BYTE", [5121] = "UNSIGNED_BYTE", [5122] = "SHORT",
+            [5123] = "UNSIGNED_SHORT", [5125] = "UNSIGNED_INT", [5126] = "FLOAT",
+            [9728] = "NEAREST", [9729] = "LINEAR",
+            [9984] = "NEAREST_MIPMAP_NEAREST", [9985] = "LINEAR_MIPMAP_NEAREST",
+            [9986] = "NEAREST_MIPMAP_LINEAR", [9987] = "LINEAR_MIPMAP_LINEAR",
+            [10497] = "REPEAT", [33071] = "CLAMP_TO_EDGE", [33648] = "MIRRORED_REPEAT",
+            [34962] = "ARRAY_BUFFER", [34963] = "ELEMENT_ARRAY_BUFFER"
+        };
 
         private static readonly Schema empty = new Schema();
         public bool IsEmpty()
@@ -191,17 +216,15 @@ namespace KhronosGroup.Gltf.Generator.JsonSchema
             {
                 if (dict.ContainsKey("type"))
                 {
-                    if (this.Type == null)
-                    {
-                        this.Type = new List<TypeReference>();
-                    }
                     var typeName = dict["type"].ToString();
-                    this.Type.Add(new TypeReference { IsReference = false, Name = typeName });
-                    if (typeName == "string" && dict.Count == 1)
+                    if (this.Type == null || this.Type.Count == 0)
                     {
-                        // Only a bare { "type": "string" } (no other constraints such as "pattern"
-                        // or "format") alongside "const" values marks an open enum: the known values
-                        // are documented, but any string is permitted.
+                        this.Type = new[] { new TypeReference { IsReference = false, Name = typeName } };
+                    }
+                    if (typeName == "string" &&
+                        dict.Keys.All(key => key == "type" || key == "title" || key == "description"))
+                    {
+                        // Annotations on the string alternative do not constrain its values.
                         this.IsOpenStringEnum = true;
                     }
                     break;
@@ -224,6 +247,11 @@ namespace KhronosGroup.Gltf.Generator.JsonSchema
         /// </summary>
         public void SetValuesFromAnyOf()
         {
+            SetValuesFromAnyOf(false);
+        }
+
+        internal void SetValuesFromAnyOf(bool useWebGlNames)
+        {
             if (this.Enum == null)
             {
                 this.Enum = new List<object>();
@@ -241,8 +269,10 @@ namespace KhronosGroup.Gltf.Generator.JsonSchema
                     var enumValue = dict["const"];
                     if (this.Type?[0].Name == "integer")
                     {
-                        this.Enum.Add(Convert.ToInt32(enumValue));
-                        this.EnumNames.Add(dict["description"].ToString());
+                        int value = Convert.ToInt32(enumValue);
+                        this.Enum.Add(value);
+                        this.EnumNames.Add(useWebGlNames && dict.ContainsKey("title") && WebGlNames.TryGetValue(value, out var name)
+                            ? name : dict["description"].ToString());
                     }
                     else if (this.Type?[0].Name == "string")
                     {
