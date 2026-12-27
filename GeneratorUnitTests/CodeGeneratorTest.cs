@@ -3,6 +3,7 @@ using KhronosGroup.Gltf.Generator.JsonSchema;
 using NUnit.Framework;
 
 using System.IO;
+using System.Linq;
 
 namespace KhronosGroup.Gltf.Generator.UnitTests
 {
@@ -51,6 +52,19 @@ namespace KhronosGroup.Gltf.Generator.UnitTests
         }
 
         [Test]
+        public void SharedIndexReferencesKeepTheirOwnRequiredness()
+        {
+            var loader = new SchemaLoader(AbsolutePathToSchemaDir + "glTF.schema.json");
+            loader.ParseSchemas();
+            loader.ExpandSchemaReferences();
+            loader.EvaluateInheritance();
+            loader.PostProcessSchema();
+
+            Assert.IsTrue(loader.FileSchemas["bufferView.schema.json"].Properties["buffer"].IsRequired);
+            Assert.IsFalse(loader.FileSchemas["node.schema.json"].Properties["camera"].IsRequired);
+        }
+
+        [Test]
         public void CSharpGenTest()
         {
             var loader = new SchemaLoader(AbsolutePathToSchemaDir + "glTF.schema.json");
@@ -60,6 +74,16 @@ namespace KhronosGroup.Gltf.Generator.UnitTests
             loader.PostProcessSchema();
             var generator = new CodeGenerator(loader.FileSchemas);
             generator.CSharpCodeGen(TestContext.CurrentContext.TestDirectory);
+
+            var classes = generator.GeneratedClasses;
+            Assert.AreEqual("GltfChildOfRootProperty", classes["node.schema.json"].BaseTypes[0].BaseType);
+            Assert.IsTrue(classes.Values.Any(type => type.Name == "TextureInfo"));
+            Assert.IsTrue(classes.Values.Any(type => type.Name == "Extension"));
+
+            var accessor = loader.FileSchemas["accessor.schema.json"].Properties;
+            Assert.IsTrue(accessor["type"].IsOpenStringEnum);
+            var component = accessor["componentType"];
+            Assert.AreEqual("FLOAT", component.EnumNames[component.Enum.IndexOf(5126)]);
         }
     }
 }

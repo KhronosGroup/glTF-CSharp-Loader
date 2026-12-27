@@ -30,6 +30,24 @@ namespace KhronosGroup.Gltf.Generator.JsonSchema
             }
 
             var schema = Deserialize(schemaFile);
+
+            // Preserve the public class names of the two renamed core schemas.
+            if (schemaFile == "material.textureInfo.schema.json") schema.Title = "Texture Info";
+            if (schemaFile == "extensions.schema.json") schema.Title = "Extension";
+
+            // Core glTF schemas now use a top-level $ref for the base type
+            // previously expressed as allOf. Keep property and item refs intact.
+            if (!string.IsNullOrWhiteSpace(schema.ReferenceType))
+            {
+                var bases = new List<TypeReference>
+                {
+                    new TypeReference { IsReference = true, Name = schema.ReferenceType }
+                };
+                if (schema.AllOf != null) bases.AddRange(schema.AllOf);
+                schema.AllOf = bases;
+                schema.ReferenceType = null;
+            }
+
             FileSchemas.Add(schemaFile, schema);
             ParseSchemasReferencedFromSchema(schema);
         }

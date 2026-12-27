@@ -109,6 +109,9 @@ namespace KhronosGroup.Gltf.Generator.JsonSchema
                     {
                         if (schema.Properties.TryGetValue(property.Key, out Schema value))
                         {
+                            // A shared base may already have been expanded through another child.
+                            if (ReferenceEquals(value, property.Value)) continue;
+
                             if (value.IsEmpty())
                             {
                                 schema.Properties[property.Key] = property.Value;
@@ -220,28 +223,25 @@ namespace KhronosGroup.Gltf.Generator.JsonSchema
         ///     }
         ///   }
         ///
-        /// So if the property does not have a "type" object and it has an
-        /// "anyOf" object, assume it is an enum and attempt to set the
-        /// appropriate schema properties.
+        /// Newer schemas also declare the type on the property itself.
         /// </summary>
         private void EvaluateEnums()
         {
-            foreach (var schema in FileSchemas.Values)
+            foreach (var file in FileSchemas)
             {
+                var schema = file.Value;
+                // Extension enums can reuse the same numbers for unrelated values.
+                bool useWebGlNames = file.Key == "accessor.schema.json" || file.Key == "accessor.sparse.indices.schema.json" ||
+                    file.Key == "bufferView.schema.json" || file.Key == "mesh.primitive.schema.json" || file.Key == "sampler.schema.json";
                 if (schema.Properties != null)
                 {
                     foreach (var property in schema.Properties)
                     {
-                        if (!(property.Value.Type?.Count >= 1))
+                        if (property.Value.Enum == null &&
+                            property.Value.AnyOf?.Any(option => option.ContainsKey("const") || option.ContainsKey("enum")) == true)
                         {
-                            if (property.Value.AnyOf?.Count > 0)
-                            {
-                                // Set the type of the enum
-                                property.Value.SetTypeFromAnyOf();
-
-                                // Populate the values of the enum
-                                property.Value.SetValuesFromAnyOf();
-                            }
+                            property.Value.SetTypeFromAnyOf();
+                            property.Value.SetValuesFromAnyOf(useWebGlNames);
                         }
                     }
                 }
@@ -256,7 +256,7 @@ namespace KhronosGroup.Gltf.Generator.JsonSchema
                 {
                     foreach (var prop in schema.Required)
                     {
-                        schema.Properties[prop].IsRequired = true;
+                        schema.Properties[prop] = schema.Properties[prop].AsRequired();
                     }
                 }
             }
