@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Load integer properties written with a decimal point or an exponent, such as `1.0` and `10e-1` ([#66](https://github.com/KhronosGroup/glTF-CSharp-Loader/issues/66)).
+
 ## [2.0.0] - 2026-07-24
 
 ### Added
